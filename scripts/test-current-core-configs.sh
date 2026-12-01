@@ -92,9 +92,22 @@ for protocols_csv in "${xray_matrix[@]}"; do
   validate_generated_config xray false
 done
 
-WARP_MODE=x4
-build_xray_config vless-reality
-validate_generated_config xray false
+for WARP_MODE in x4 x6 x; do
+  build_xray_config vless-reality
+  validate_generated_config xray false
+  case "$WARP_MODE" in
+    x4) warp_strategy=ForceIPv4 ;;
+    x6) warp_strategy=ForceIPv6 ;;
+    x) warp_strategy=ForceIPv6v4 ;;
+  esac
+  jq -e --arg strategy "$warp_strategy" '
+    any(.outbounds[]; .tag == "warp-out" and .protocol == "freedom"
+      and .streamSettings.sockopt == {dialerProxy: "x-warp-out", domainStrategy: $strategy}
+      and (has("proxySettings") | not))
+    and any(.outbounds[]; .tag == "x-warp-out" and .protocol == "wireguard")
+    and (.routing.rules[-1] | .outboundTag == "warp-out" and .network == "tcp,udp")
+  ' "${SBD_CONFIG_DIR}/xray-config.json" >/dev/null
+done
 
 WARP_MODE=off
 write_nodes_output sing-box vless-reality,vless-ws,shadowsocks-2022

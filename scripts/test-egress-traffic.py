@@ -203,8 +203,16 @@ def main():
                 'localhost', str(cover_port), keys['PrivateKey'], 'abcd1234'], text=True)
             inbound = json.loads(fragment)
             inbound['listen'] = HOST
+            # Newer Xray blocks private destinations for VLESS by default.
+            # Only this ephemeral loopback fixture may reach its two echo sockets.
+            echo_rules = [
+                {'action': 'allow', 'ip': [HOST + '/32'], 'network': network,
+                 'port': str(server.server_address[1])}
+                for network, server in (('tcp', tcp), ('udp', udp))
+            ]
             cores.start('xray-server', [xr, 'run', '-c'], {'log': {'loglevel': 'error'},
-                'inbounds': [inbound], 'outbounds': [{'protocol': 'freedom'}]}, ready_port=xhttp_port)
+                'inbounds': [inbound], 'outbounds': [{'protocol': 'freedom',
+                'settings': {'finalRules': echo_rules}}]}, ready_port=xhttp_port)
             link = subprocess.check_output(['bash', '-c',
                 'PROJECT_ROOT="$1"; source "$PROJECT_ROOT/lib/load.sh"; shift; node_link_vless_xhttp "$@"',
                 'xhttp-link-fixture', project, UID, HOST, str(xhttp_port), 'none', 'localhost', 'chrome',

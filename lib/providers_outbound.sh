@@ -164,7 +164,7 @@ build_warp_outbound_xray() {
 
   cat <<EOF
     {"tag":"x-warp-out","protocol":"wireguard","settings":{"secretKey":${private_key_json},"address":["172.16.0.2/32",${local_v6_json}],"peers":[{"publicKey":"bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=","allowedIPs":["0.0.0.0/0","::/0"],"endpoint":"engage.cloudflareclient.com:2408"}],"reserved":${reserved}}},
-    {"tag":"warp-out","protocol":"freedom","settings":{"domainStrategy":${domain_strategy_json}},"proxySettings":{"tag":"x-warp-out"}}
+    {"tag":"warp-out","protocol":"freedom","streamSettings":{"sockopt":{"domainStrategy":${domain_strategy_json},"dialerProxy":"x-warp-out"}}}
 EOF
 }
 
