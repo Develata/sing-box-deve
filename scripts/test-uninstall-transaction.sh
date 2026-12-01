@@ -59,8 +59,10 @@ run_case() (
     SBD_INIT_SYSTEM="nohup"
     command rm "$base/sing-box-deve.active"
     touch "$base/sing-box-deve-argo.active"
-    cp /bin/sleep "$SBD_BIN_DIR/cloudflared"
-    sbd_join_command_argv "$SBD_BIN_DIR/cloudflared" 60 > "$SBD_ARGO_EXEC_FILE"
+    # Multicall sleep binaries may refuse to run under the cloudflared name.
+    cp "$(command -v python3)" "$SBD_BIN_DIR/cloudflared"
+    printf '%s\n' 'import time' 'time.sleep(60)' > "$base/argo-fixture.py"
+    sbd_join_command_argv "$SBD_BIN_DIR/cloudflared" -I -S "$base/argo-fixture.py" > "$SBD_ARGO_EXEC_FILE"
   fi
   printf 'foreign\n' > "$base/unmanaged.conf"
   printf 'original-web\n' > "$base/web.conf"
