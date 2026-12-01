@@ -127,7 +127,8 @@ prepare_domain_cert_for_protocols() {
     return 0
   fi
 
-  if sbd_detect_existing_domain_cert "$domain" cert key; then
+  # Managed ACME must register deployment even when a valid lineage exists.
+  if [[ "${TLS_MODE:-self-signed}" != "acme-auto" ]] && sbd_detect_existing_domain_cert "$domain" cert key; then
     TLS_MODE="acme"
     TLS_SERVER_NAME="$domain"
     ACME_DOMAIN="${ACME_DOMAIN:-$domain}"
@@ -140,9 +141,7 @@ prepare_domain_cert_for_protocols() {
   if [[ "${TLS_MODE:-self-signed}" == "acme-auto" ]]; then
     [[ -n "${ACME_EMAIL:-}" ]] || die "TLS_MODE=acme-auto requires --acme-email for domain ${domain}"
     [[ "$(sbd_web_front_mode)" != "off" ]] || die "TLS_MODE=acme-auto uses nginx/OpenResty webroot and requires WEB_FRONT_MODE!=off"
-    sbd_write_archive_gateway_site >/dev/null || return 1
-    sbd_configure_web_front_http_challenge "$domain" >/dev/null || return 1
-    provider_sys_acme_issue "$domain" "$ACME_EMAIL" "$(sbd_archive_site_dir)" || return 1
+    provider_sys_acme_issue "$domain" "$ACME_EMAIL" || return 1
     cert="${SBD_LAST_ACME_CERT_PATH:-}"
     key="${SBD_LAST_ACME_KEY_PATH:-}"
     sbd_validate_domain_cert_pair "$domain" "$cert" "$key"

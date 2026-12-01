@@ -288,4 +288,78 @@ assert any(http_start < pos < stream_start for pos in include_positions)
 PY
 BASH
 
+# Exercise ACME configuration without touching the host or contacting a CA.
+(
+  # shellcheck source=lib/providers_system_tools.sh
+  source "$ROOT_DIR/lib/providers_system_tools.sh"
+  # shellcheck source=lib/providers_domain_tls.sh
+  source "$ROOT_DIR/lib/providers_domain_tls.sh"
+  ensure_root() { :; }
+  msg() { printf '%s\n' "$2"; }
+  log_info() { :; }
+  log_success() { :; }
+  die() { printf '%s\n' "$*" >&2; exit 1; }
+  sbd_validate_domain_cert_pair() { :; }
+  SBD_CONFIG_DIR="$TMP_DIR"
+  SBD_DATA_DIR="$TMP_DIR"
+  domain_name=acme.example.com
+  trace="$TMP_DIR/acme-argv"
+  lineage_dir="$TMP_DIR/${domain_name}_ecc"
+  mkdir -p "$lineage_dir"
+  touch "$lineage_dir/fullchain.cer" "$lineage_dir/key.pem"
+  acme_resolve_existing_cert() {
+    [[ "${needs_issue:-0}" == 0 ]] || return 1
+    printf -v "$2" '%s' "$lineage_dir/fullchain.cer"
+    printf -v "$3" '%s' "$lineage_dir/key.pem"
+  }
+  sbd_run_deadline() {
+    shift 2
+    printf '%s\n' "$*" >> "$trace"
+    case "$1" in
+      --issue) needs_issue=0 ;;
+      --install-cert) [[ "${SBD_CERT_DEPLOY_PARENT:-}" == 1 ]] ;;
+    esac
+  }
+  provider_sys_acme_issue "$domain_name" admin@example.com
+  grep -Fq -- "--install-cert -d $domain_name --ecc" "$trace"
+  grep -Fq -- 'cfg rebuild' "$trace"
+  [[ "$SBD_LAST_ACME_CERT_PATH" == "$SBD_DATA_DIR/acme-cert.pem" ]]
+  if grep -q -- '--issue' "$trace"; then fail "Unexpected CA issuance"; fi
+
+  # Reuse RSA with its original lineage rather than silently switching to ECC.
+  : > "$trace"
+  lineage_dir="$TMP_DIR/$domain_name"
+  provider_sys_acme_issue "$domain_name" admin@example.com
+  grep -Fq -- "--install-cert -d $domain_name --key-file" "$trace"
+
+  : > "$trace"
+  lineage_dir="$TMP_DIR/${domain_name}_ecc"
+  needs_issue=1
+  provider_sys_acme_install() { :; }
+  sbd_write_archive_gateway_site() { :; }
+  sbd_configure_web_front_http_challenge() { return 1; }
+  sbd_archive_site_dir() { printf '%s\n' "$TMP_DIR"; }
+  if provider_sys_acme_issue "$domain_name" admin@example.com; then
+    fail "ACME ignored the challenge frontend failure"
+  fi
+  if grep -q -- '--issue' "$trace"; then fail "Unexpected CA issuance"; fi
+  provider_sys_acme_issue "$domain_name" admin@example.com "$TMP_DIR"
+  grep -Fq -- "--issue --keylength ec-256 -d $domain_name --webroot $TMP_DIR" "$trace"
+
+  # Explicit management may not be skipped by generic local certificate discovery.
+  : > "$trace"
+  protocols_require_domain_cert() { :; }
+  protocols_domain_cert_reasons() { printf 'hy2\n'; }
+  sbd_web_front_mode() { printf 'auto\n'; }
+  sbd_configure_web_front_http_challenge() { fail "Reusing ACME unnecessarily rewrote the web front"; }
+  sbd_detect_existing_domain_cert() { fail "acme-auto bypassed managed certificate deployment"; }
+  TLS_MODE=acme-auto
+  TLS_SERVER_NAME="$domain_name"
+  ACME_EMAIL=admin@example.com
+  ACME_CERT_PATH="" ACME_KEY_PATH=""
+  prepare_domain_cert_for_protocols hy2
+  [[ "$ACME_CERT_PATH" == "$SBD_DATA_DIR/acme-cert.pem" ]]
+  grep -Fq -- "--install-cert -d $domain_name --ecc" "$trace"
+)
+
 echo "[OK] web front smoke checks passed"

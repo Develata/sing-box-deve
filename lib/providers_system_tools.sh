@@ -111,8 +111,8 @@ provider_sys_acme_issue() {
 
   local existing_cert existing_key
   if acme_resolve_existing_cert "$domain" existing_cert existing_key; then
-    provider_sys_acme_deploy "$domain" || return 1
-    log_info "$(msg "检测到已存在证书，直接复用: cert=${existing_cert} key=${existing_key}" "Existing certificate detected, reusing: cert=${existing_cert} key=${existing_key}")"
+    provider_sys_acme_deploy "$domain" "$existing_cert" || return 1
+    log_info "$(msg "已部署现有 ACME 证书: ${SBD_LAST_ACME_CERT_PATH}" "Existing ACME certificate deployed: ${SBD_LAST_ACME_CERT_PATH}")"
     return 0
   fi
 
@@ -120,8 +120,8 @@ provider_sys_acme_issue() {
   sbd_run_deadline 60 /root/.acme.sh/acme.sh --register-account -m "$email" >/dev/null 2>&1 || return 1
 
   if [[ -z "$webroot" ]]; then
-    sbd_write_archive_gateway_site >/dev/null
-    sbd_configure_web_front_http_challenge "$domain" >/dev/null
+    sbd_write_archive_gateway_site >/dev/null || return 1
+    sbd_configure_web_front_http_challenge "$domain" >/dev/null || return 1
     webroot="$(sbd_archive_site_dir)"
   fi
   [[ -d "$webroot" ]] || die "ACME webroot directory not found: ${webroot}"
@@ -135,7 +135,7 @@ provider_sys_acme_issue() {
   }
   [[ -f "$cert" && -f "$key" ]] || die "$(msg "ACME 签发成功但证书文件缺失" "ACME issue succeeded but cert files missing")"
   sbd_validate_domain_cert_pair "$domain" "$cert" "$key" || return 1
-  provider_sys_acme_deploy "$domain" || return 1
+  provider_sys_acme_deploy "$domain" "$cert" || return 1
   log_success "$(msg "ACME webroot 证书签发完成: cert=${cert} key=${key}" "ACME webroot cert issued: cert=${cert} key=${key}")"
 }
 
@@ -168,9 +168,11 @@ provider_sys_command_unlocked() {
 
 # acme.sh retains renewal configuration and copies certificates to managed paths.
 provider_sys_acme_deploy() {
-  local domain="$1" hook
+  local domain="$1" source_cert="$2" hook
+  local -a lineage=()
+  if [[ "${source_cert%/*}" == *_ecc ]]; then lineage=(--ecc); fi
   printf -v hook 'if [ "${SBD_CERT_DEPLOY_PARENT:-0}" != 1 ] && [ -f %q ]; then %q cfg rebuild; fi' "$SBD_CONFIG_DIR/runtime.env" "${SBD_LAUNCHER_PATH:-/usr/local/bin/sb}"
-  SBD_CERT_DEPLOY_PARENT=1 sbd_run_deadline "${SBD_ACME_TIMEOUT:-300}" /root/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
+  SBD_CERT_DEPLOY_PARENT=1 sbd_run_deadline "${SBD_ACME_TIMEOUT:-300}" /root/.acme.sh/acme.sh --install-cert -d "$domain" "${lineage[@]}" \
     --key-file "$SBD_DATA_DIR/acme-key.pem" --fullchain-file "$SBD_DATA_DIR/acme-cert.pem" --reloadcmd "$hook" || return 1
   sbd_validate_domain_cert_pair "$domain" "$SBD_DATA_DIR/acme-cert.pem" "$SBD_DATA_DIR/acme-key.pem" || return 1
   SBD_LAST_ACME_CERT_PATH="$SBD_DATA_DIR/acme-cert.pem"
